@@ -1,0 +1,40 @@
+{
+  "project_info": {
+    "project_number": "944146984307",
+    "firebase_url": "https://musafir-bikers-default-rtdb.firebaseio.com",
+    "project_id": "musafir-bikers",
+    "storage_bucket": "musafir-bikers.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:944146984307:android:80c446406c45971458a906",
+        "android_client_info": {
+          "package_name": "com.kholos.musafirbikers"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "944146984307-t1jsf5vrjgohcecmp6qbrounoh8cp87m.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCu52HJrWTJEXPdlNtB4BfY3wH97f3_FSA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "944146984307-t1jsf5vrjgohcecmp6qbrounoh8cp87m.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

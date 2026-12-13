@@ -1,0 +1,687 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED HELPERS ---
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Bootstrapped Super Admin (Jibon) with mandatory email_verified check
+    function isBootstrappedSuperAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email == 'jibon12aj@gmail.com';
+    }
+
+    // Super Admin verified via bootstrapped email or /admins/{uid} marker
+    function isSuperAdmin() {
+      return isBootstrappedSuperAdmin() ||
+             (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // Club Admin verified directly against trusted /clubs/{clubId} document
+    function isClubAdminOf(clubId) {
+      return isSignedIn() &&
+             isValidId(clubId) &&
+             exists(/databases/$(database)/documents/clubs/$(clubId)) &&
+             get(/databases/$(database)/documents/clubs/$(clubId)).data.adminUid == request.auth.uid;
+    }
+
+    // Approved member verified via /users/{uid}
+    function isApprovedMember() {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.membershipStatus == 'approved';
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, field, maxLen) {
+      return !((field) in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidStringList(val, maxItems) {
+      return val is list &&
+             val.size() <= maxItems &&
+             (val.size() == 0 || (val[0] is string && val[0].size() <= 1000));
+    }
+
+    // --- VALIDATION HELPERS ---
+
+    function isValidUserAccount(data) {
+      return isStr(data.uid, 1, 128) &&
+             isStr(data.displayName, 1, 120) &&
+             isStr(data.email, 3, 200) &&
+             isOptStr(data, 'photoUrl', 1000) &&
+             data.role in ['super_admin', 'club_admin', 'member', 'public_visitor'] &&
+             isOptStr(data, 'primaryClubId', 128) &&
+             data.membershipStatus in ['none', 'pending', 'approved', 'rejected', 'suspended'] &&
+             data.languagePref in ['bn', 'en'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdminMarker(data) {
+      return isStr(data.uid, 1, 128) &&
+             isStr(data.email, 3, 200) &&
+             isStr(data.displayName, 1, 120) &&
+             isStr(data.grantedBy, 1, 128) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidClub(data) {
+      return isStr(data.name, 2, 120) &&
+             isStr(data.nameBn, 2, 150) &&
+             isStr(data.city, 2, 100) &&
+             isStr(data.description, 1, 1000) &&
+             isStr(data.descriptionBn, 1, 1000) &&
+             isStr(data.adminUid, 1, 128) &&
+             isStr(data.adminName, 1, 120) &&
+             isOptStr(data, 'adminEmail', 200) &&
+             data.memberCount is int && data.memberCount >= 0 && data.memberCount <= 100000 &&
+             data.isActive is bool &&
+             isStr(data.createdBy, 1, 128) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMembership(data) {
+      return isStr(data.uid, 1, 128) &&
+             isValidId(data.clubId) &&
+             isStr(data.clubName, 1, 150) &&
+             isStr(data.clubAdminUid, 1, 128) &&
+             isStr(data.fullName, 2, 120) &&
+             isOptStr(data, 'profilePhotoUrl', 1000) &&
+             isStr(data.occupation, 1, 120) &&
+             isOptStr(data, 'bloodGroup', 10) &&
+             isStr(data.bikeBrandModel, 1, 120) &&
+             isStr(data.bikeCc, 1, 30) &&
+             isOptStr(data, 'bikePhotoUrl', 1000) &&
+             isOptStr(data, 'bikeRegNumberPublic', 60) &&
+             data.privacyShowBloodGroup is bool &&
+             data.privacyShowBikeReg is bool &&
+             data.privacyShowContactToClub is bool &&
+             data.status in ['pending', 'approved', 'rejected'] &&
+             data.role in ['member', 'club_admin'] &&
+             isOptStr(data, 'reviewedByUid', 128) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMembershipPrivateDetails(data) {
+      return isStr(data.uid, 1, 128) &&
+             isValidId(data.clubId) &&
+             isStr(data.clubAdminUid, 1, 128) &&
+             isStr(data.dateOfBirth, 4, 30) &&
+             data.calculatedAge is int && data.calculatedAge >= 12 && data.calculatedAge <= 120 &&
+             isStr(data.gender, 1, 30) &&
+             isStr(data.bloodGroup, 1, 10) &&
+             isStr(data.presentAddress, 2, 300) &&
+             isStr(data.permanentAddress, 2, 300) &&
+             isStr(data.mobileNumber, 6, 30) &&
+             isStr(data.whatsappNumber, 6, 30) &&
+             isStr(data.email, 3, 200) &&
+             isOptStr(data, 'facebookProfileLink', 300) &&
+             isStr(data.emergencyContactName, 2, 120) &&
+             isStr(data.emergencyContactRelationship, 1, 60) &&
+             isStr(data.emergencyContactPhone, 6, 30) &&
+             isStr(data.registrationNumber, 2, 60) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTour(data) {
+      return isValidId(data.clubId) &&
+             isStr(data.clubName, 1, 150) &&
+             isStr(data.clubAdminUid, 1, 128) &&
+             isStr(data.title, 2, 160) &&
+             isStr(data.destination, 2, 160) &&
+             isStr(data.tourDate, 4, 40) &&
+             isStr(data.description, 2, 2000) &&
+             data.status in ['upcoming', 'ongoing', 'completed', 'cancelled'] &&
+             isValidStringList(data.photoUrls, 10) &&
+             data.participantCount is int && data.participantCount >= 0 && data.participantCount <= 50000 &&
+             isStr(data.createdByUid, 1, 128) &&
+             isStr(data.createdByName, 1, 120) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTourParticipant(data) {
+      return isStr(data.uid, 1, 128) &&
+             isValidId(data.tourId) &&
+             isValidId(data.clubId) &&
+             isStr(data.fullName, 2, 120) &&
+             isStr(data.bikeBrandModel, 1, 120) &&
+             isStr(data.bikeCc, 1, 30) &&
+             data.status in ['registered', 'cancelled'] &&
+             isValidTimestamp(data.joinedAt);
+    }
+
+    function isValidHumanitarianActivity(data) {
+      return isValidId(data.clubId) &&
+             isStr(data.clubName, 1, 150) &&
+             isStr(data.clubAdminUid, 1, 128) &&
+             isStr(data.title, 2, 180) &&
+             isStr(data.description, 2, 3000) &&
+             isStr(data.activityDate, 4, 40) &&
+             isStr(data.location, 2, 200) &&
+             data.beneficiaryCount is int && data.beneficiaryCount >= 0 && data.beneficiaryCount <= 1000000 &&
+             isValidStringList(data.photoUrls, 10) &&
+             isValidStringList(data.receiptUrls, 10) &&
+             (data.totalDonations is int || data.totalDonations is float) && data.totalDonations >= 0 &&
+             (data.totalExpenses is int || data.totalExpenses is float) && data.totalExpenses >= 0 &&
+             data.isPublished is bool &&
+             data.status in ['ongoing', 'completed'] &&
+             isStr(data.createdByUid, 1, 128) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDonation(data) {
+      return isValidId(data.activityId) &&
+             isStr(data.activityTitle, 1, 180) &&
+             isValidId(data.clubId) &&
+             isStr(data.clubAdminUid, 1, 128) &&
+             isStr(data.donorDisplayName, 1, 120) &&
+             data.isAnonymousDonor is bool &&
+             (data.amount is int || data.amount is float) && data.amount > 0 &&
+             isStr(data.donationDate, 4, 40) &&
+             isStr(data.paymentMethod, 1, 60) &&
+             isOptStr(data, 'referenceNote', 300) &&
+             isStr(data.recordedByUid, 1, 128) &&
+             data.isPublished is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidExpense(data) {
+      return isValidId(data.activityId) &&
+             isStr(data.activityTitle, 1, 180) &&
+             isValidId(data.clubId) &&
+             isStr(data.clubAdminUid, 1, 128) &&
+             isStr(data.category, 1, 80) &&
+             isStr(data.description, 1, 500) &&
+             (data.amount is int || data.amount is float) && data.amount > 0 &&
+             isStr(data.expenseDate, 4, 40) &&
+             isOptStr(data, 'receiptUrl', 1000) &&
+             isStr(data.recordedByUid, 1, 128) &&
+             data.isPublished is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidNotice(data) {
+      return (data.clubId == 'all' || isValidId(data.clubId)) &&
+             isStr(data.clubName, 1, 150) &&
+             isStr(data.clubAdminUid, 1, 128) &&
+             isStr(data.title, 2, 180) &&
+             isStr(data.body, 2, 3000) &&
+             data.priority in ['normal', 'urgent'] &&
+             isStr(data.authorUid, 1, 128) &&
+             isStr(data.authorName, 1, 120) &&
+             data.isPublished is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidGalleryPhoto(data) {
+      return isValidId(data.clubId) &&
+             isStr(data.clubName, 1, 150) &&
+             isStr(data.clubAdminUid, 1, 128) &&
+             isStr(data.eventTitle, 2, 160) &&
+             isStr(data.eventDate, 4, 40) &&
+             isOptStr(data, 'caption', 400) &&
+             isStr(data.imageUrl, 1, 1000) &&
+             data.category in ['tour', 'humanitarian', 'meetup'] &&
+             isStr(data.uploadedByUid, 1, 128) &&
+             isStr(data.uploadedByName, 1, 120) &&
+             data.isPublished is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidActivityLog(data) {
+      return isStr(data.actorUid, 1, 128) &&
+             isStr(data.actorName, 1, 120) &&
+             (data.clubId == 'all' || isValidId(data.clubId)) &&
+             isStr(data.clubAdminUid, 1, 128) &&
+             isStr(data.actionType, 2, 60) &&
+             isStr(data.targetCollection, 2, 60) &&
+             isStr(data.targetId, 1, 128) &&
+             isStr(data.summary, 2, 500) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // --- COLLECTION RULES ---
+
+    // 1. users (PII protected: owner or super admin only; no password fields)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isBootstrappedSuperAdmin());
+
+      allow create: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUserAccount(incoming()) &&
+                       incoming().uid == request.auth.uid &&
+                       incoming().keys().hasAll(['uid', 'displayName', 'email', 'role', 'membershipStatus', 'languagePref', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'displayName', 'email', 'photoUrl', 'role', 'primaryClubId', 'membershipStatus', 'languagePref', 'createdAt', 'updatedAt']) &&
+                       (
+                         (isBootstrappedSuperAdmin() && incoming().role == 'super_admin' && incoming().membershipStatus == 'approved') ||
+                         (incoming().role == 'public_visitor' && incoming().membershipStatus == 'none')
+                       );
+
+      allow update: if isValidId(userId) &&
+                       isSignedIn() &&
+                       isValidUserAccount(incoming()) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'primaryClubId', 'membershipStatus', 'languagePref', 'displayName', 'photoUrl', 'updatedAt'])) ||
+                         (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'languagePref', 'updatedAt'])) ||
+                         // Allow Club Admin to update membershipStatus & primaryClubId for their club applicant
+                         (incoming().primaryClubId is string && isClubAdminOf(incoming().primaryClubId) &&
+                          incoming().role in ['member', 'public_visitor'] &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['role', 'primaryClubId', 'membershipStatus', 'updatedAt']))
+                       );
+
+      allow delete: if false;
+    }
+
+    // 2. admins (Super Admin registry)
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+      allow list: if isBootstrappedSuperAdmin();
+      allow create: if isValidId(userId) &&
+                       isSuperAdmin() &&
+                       isValidAdminMarker(incoming()) &&
+                       incoming().keys().hasAll(['uid', 'email', 'displayName', 'grantedBy', 'createdAt']) &&
+                       incoming().keys().hasOnly(['uid', 'email', 'displayName', 'grantedBy', 'createdAt']) &&
+                       incoming().uid == userId;
+      allow update, delete: if false;
+    }
+
+    // 3. clubs (Multi-club system)
+    match /clubs/{clubId} {
+      allow get: if isValidId(clubId) && isSignedIn() && (
+        (resource == null && isSuperAdmin()) ||
+        (resource != null && (existing().isActive == true || existing().adminUid == request.auth.uid || isSuperAdmin()))
+      );
+      allow list: if isSignedIn() && (resource.data.isActive == true || resource.data.adminUid == request.auth.uid || isBootstrappedSuperAdmin());
+
+      allow create: if isValidId(clubId) &&
+                       isSuperAdmin() &&
+                       isValidClub(incoming()) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll(['name', 'nameBn', 'city', 'description', 'descriptionBn', 'adminUid', 'adminName', 'memberCount', 'isActive', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'nameBn', 'city', 'description', 'descriptionBn', 'adminUid', 'adminName', 'adminEmail', 'memberCount', 'isActive', 'createdBy', 'createdAt', 'updatedAt']);
+
+      allow update: if isValidId(clubId) &&
+                       isSignedIn() &&
+                       isValidClub(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nameBn', 'city', 'description', 'descriptionBn', 'adminUid', 'adminName', 'adminEmail', 'memberCount', 'isActive', 'updatedAt'])) ||
+                         (existing().adminUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['description', 'descriptionBn', 'memberCount', 'updatedAt']))
+                       );
+
+      allow delete: if false;
+    }
+
+    // 4. memberships (Non-PII directory) + private/details (Strict PII isolation)
+    match /memberships/{membershipId} {
+      allow get: if isValidId(membershipId) && isSignedIn() && (
+        (resource == null && (membershipId.matches('^.*_' + request.auth.uid + '$') || isSuperAdmin())) ||
+        (resource != null && (
+          existing().uid == request.auth.uid ||
+          existing().status == 'approved' ||
+          existing().clubAdminUid == request.auth.uid ||
+          isSuperAdmin()
+        ))
+      );
+      allow list: if isSignedIn() && (
+        resource.data.uid == request.auth.uid ||
+        resource.data.status == 'approved' ||
+        resource.data.clubAdminUid == request.auth.uid ||
+        isBootstrappedSuperAdmin()
+      );
+
+      allow create: if isValidId(membershipId) &&
+                       isSignedIn() &&
+                       isValidMembership(incoming()) &&
+                       incoming().uid == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       incoming().role == 'member' &&
+                       incoming().keys().hasAll(['uid', 'clubId', 'clubName', 'clubAdminUid', 'fullName', 'occupation', 'bikeBrandModel', 'bikeCc', 'privacyShowBloodGroup', 'privacyShowBikeReg', 'privacyShowContactToClub', 'status', 'role', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'clubId', 'clubName', 'clubAdminUid', 'fullName', 'profilePhotoUrl', 'occupation', 'bloodGroup', 'bikeBrandModel', 'bikeCc', 'bikePhotoUrl', 'bikeRegNumberPublic', 'privacyShowBloodGroup', 'privacyShowBikeReg', 'privacyShowContactToClub', 'status', 'role', 'reviewedByUid', 'createdAt', 'updatedAt']) &&
+                       exists(/databases/$(database)/documents/clubs/$(incoming().clubId)) &&
+                       incoming().clubAdminUid == get(/databases/$(database)/documents/clubs/$(incoming().clubId)).data.adminUid;
+
+      allow update: if isValidId(membershipId) &&
+                       isSignedIn() &&
+                       isValidMembership(incoming()) &&
+                       incoming().uid == existing().uid &&
+                       incoming().clubId == existing().clubId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'role', 'clubAdminUid', 'reviewedByUid', 'updatedAt'])) ||
+                         (isClubAdminOf(existing().clubId) && incoming().role == 'member' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedByUid', 'updatedAt'])) ||
+                         (existing().uid == request.auth.uid && incoming().status == existing().status && incoming().role == existing().role &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'profilePhotoUrl', 'occupation', 'bloodGroup', 'bikeBrandModel', 'bikeCc', 'bikePhotoUrl', 'bikeRegNumberPublic', 'privacyShowBloodGroup', 'privacyShowBikeReg', 'privacyShowContactToClub', 'updatedAt']))
+                       );
+
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow get: if isValidId(membershipId) && isValidId(docId) && isSignedIn() && (
+          (resource == null && (membershipId.matches('^.*_' + request.auth.uid + '$') || isSuperAdmin())) ||
+          (resource != null && (
+            existing().uid == request.auth.uid ||
+            existing().clubAdminUid == request.auth.uid ||
+            isSuperAdmin()
+          ))
+        );
+        allow list: if isSignedIn() && (
+          resource.data.uid == request.auth.uid ||
+          resource.data.clubAdminUid == request.auth.uid ||
+          isBootstrappedSuperAdmin()
+        );
+
+        allow create: if isValidId(membershipId) && isValidId(docId) &&
+                         docId == 'details' &&
+                         isSignedIn() &&
+                         isValidMembershipPrivateDetails(incoming()) &&
+                         incoming().uid == request.auth.uid &&
+                         incoming().keys().hasAll(['uid', 'clubId', 'clubAdminUid', 'dateOfBirth', 'calculatedAge', 'gender', 'bloodGroup', 'presentAddress', 'permanentAddress', 'mobileNumber', 'whatsappNumber', 'email', 'emergencyContactName', 'emergencyContactRelationship', 'emergencyContactPhone', 'registrationNumber', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['uid', 'clubId', 'clubAdminUid', 'dateOfBirth', 'calculatedAge', 'gender', 'bloodGroup', 'presentAddress', 'permanentAddress', 'mobileNumber', 'whatsappNumber', 'email', 'facebookProfileLink', 'emergencyContactName', 'emergencyContactRelationship', 'emergencyContactPhone', 'registrationNumber', 'createdAt', 'updatedAt']);
+
+        allow update: if isValidId(membershipId) && isValidId(docId) &&
+                         docId == 'details' &&
+                         isSignedIn() &&
+                         isValidMembershipPrivateDetails(incoming()) &&
+                         incoming().uid == existing().uid &&
+                         incoming().clubId == existing().clubId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (existing().uid == request.auth.uid || isSuperAdmin()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['dateOfBirth', 'calculatedAge', 'gender', 'bloodGroup', 'presentAddress', 'permanentAddress', 'mobileNumber', 'whatsappNumber', 'email', 'facebookProfileLink', 'emergencyContactName', 'emergencyContactRelationship', 'emergencyContactPhone', 'registrationNumber', 'updatedAt']);
+
+        allow delete: if false;
+      }
+    }
+
+    // 5. tours + participants
+    match /tours/{tourId} {
+      allow get: if isValidId(tourId) && isSignedIn() && (
+        existing().status in ['upcoming', 'ongoing', 'completed'] ||
+        existing().clubAdminUid == request.auth.uid ||
+        isSuperAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.status in ['upcoming', 'ongoing', 'completed'] ||
+        resource.data.clubAdminUid == request.auth.uid ||
+        isBootstrappedSuperAdmin()
+      );
+
+      allow create: if isValidId(tourId) &&
+                       isValidTour(incoming()) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       incoming().keys().hasAll(['clubId', 'clubName', 'clubAdminUid', 'title', 'destination', 'tourDate', 'description', 'status', 'photoUrls', 'participantCount', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['clubId', 'clubName', 'clubAdminUid', 'title', 'destination', 'tourDate', 'description', 'status', 'photoUrls', 'participantCount', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt']) &&
+                       (isSuperAdmin() || isClubAdminOf(incoming().clubId));
+
+      allow update: if isValidId(tourId) &&
+                       isValidTour(incoming()) &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().clubId == existing().clubId &&
+                       (
+                         (isSuperAdmin() || isClubAdminOf(existing().clubId)) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'destination', 'tourDate', 'description', 'status', 'photoUrls', 'participantCount', 'updatedAt'])
+                         ||
+                         (isApprovedMember() &&
+                          existing().status in ['upcoming', 'ongoing'] &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['participantCount', 'updatedAt']) &&
+                          incoming().participantCount <= existing().participantCount + 1 &&
+                          incoming().participantCount >= 0)
+                       );
+
+      allow delete: if false;
+
+      match /participants/{participantUid} {
+        allow get: if isValidId(tourId) && isValidId(participantUid) && isSignedIn() && (
+          (resource == null && (participantUid == request.auth.uid || isSuperAdmin())) ||
+          (resource != null && (
+            existing().uid == request.auth.uid ||
+            existing().status == 'registered' ||
+            isSuperAdmin()
+          ))
+        );
+        allow list: if isSignedIn() && (
+          resource.data.uid == request.auth.uid ||
+          resource.data.status == 'registered' ||
+          isBootstrappedSuperAdmin()
+        );
+
+        allow create: if isValidId(tourId) && isValidId(participantUid) &&
+                         participantUid == request.auth.uid &&
+                         isValidTourParticipant(incoming()) &&
+                         incoming().uid == request.auth.uid &&
+                         incoming().tourId == tourId &&
+                         incoming().status == 'registered' &&
+                         incoming().keys().hasAll(['uid', 'tourId', 'clubId', 'fullName', 'bikeBrandModel', 'bikeCc', 'status', 'joinedAt']) &&
+                         incoming().keys().hasOnly(['uid', 'tourId', 'clubId', 'fullName', 'bikeBrandModel', 'bikeCc', 'status', 'joinedAt']) &&
+                         exists(/databases/$(database)/documents/tours/$(tourId)) &&
+                         (isApprovedMember() || isSuperAdmin());
+
+        allow update: if isValidId(tourId) && isValidId(participantUid) &&
+                         participantUid == request.auth.uid &&
+                         isValidTourParticipant(incoming()) &&
+                         incoming().uid == existing().uid &&
+                         incoming().tourId == existing().tourId &&
+                         incoming().clubId == existing().clubId &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'joinedAt']);
+
+        allow delete: if false;
+      }
+    }
+
+    // 6. activities (Humanitarian & Development Activities)
+    match /activities/{activityId} {
+      allow get: if isValidId(activityId) && isSignedIn() && (
+        existing().isPublished == true ||
+        existing().createdByUid == request.auth.uid ||
+        existing().clubAdminUid == request.auth.uid ||
+        isSuperAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.isPublished == true ||
+        resource.data.createdByUid == request.auth.uid ||
+        resource.data.clubAdminUid == request.auth.uid ||
+        isBootstrappedSuperAdmin()
+      );
+
+      allow create: if isValidId(activityId) &&
+                       isValidHumanitarianActivity(incoming()) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       incoming().keys().hasAll(['clubId', 'clubName', 'clubAdminUid', 'title', 'description', 'activityDate', 'location', 'beneficiaryCount', 'photoUrls', 'receiptUrls', 'totalDonations', 'totalExpenses', 'isPublished', 'status', 'createdByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['clubId', 'clubName', 'clubAdminUid', 'title', 'description', 'activityDate', 'location', 'beneficiaryCount', 'photoUrls', 'receiptUrls', 'totalDonations', 'totalExpenses', 'isPublished', 'status', 'createdByUid', 'createdAt', 'updatedAt']) &&
+                       (isSuperAdmin() || isClubAdminOf(incoming().clubId));
+
+      allow update: if isValidId(activityId) &&
+                       isValidHumanitarianActivity(incoming()) &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().clubId == existing().clubId &&
+                       (isSuperAdmin() || isClubAdminOf(existing().clubId)) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'activityDate', 'location', 'beneficiaryCount', 'photoUrls', 'receiptUrls', 'totalDonations', 'totalExpenses', 'isPublished', 'status', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // 7. donations (Immutable financial history)
+    match /donations/{donationId} {
+      allow get: if isValidId(donationId) && isSignedIn() && (
+        existing().isPublished == true ||
+        existing().recordedByUid == request.auth.uid ||
+        existing().clubAdminUid == request.auth.uid ||
+        isSuperAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.isPublished == true ||
+        resource.data.recordedByUid == request.auth.uid ||
+        resource.data.clubAdminUid == request.auth.uid ||
+        isBootstrappedSuperAdmin()
+      );
+
+      allow create: if isValidId(donationId) &&
+                       isValidDonation(incoming()) &&
+                       incoming().recordedByUid == request.auth.uid &&
+                       incoming().keys().hasAll(['activityId', 'activityTitle', 'clubId', 'clubAdminUid', 'donorDisplayName', 'isAnonymousDonor', 'amount', 'donationDate', 'paymentMethod', 'recordedByUid', 'isPublished', 'createdAt']) &&
+                       incoming().keys().hasOnly(['activityId', 'activityTitle', 'clubId', 'clubAdminUid', 'donorDisplayName', 'isAnonymousDonor', 'amount', 'donationDate', 'paymentMethod', 'referenceNote', 'recordedByUid', 'isPublished', 'createdAt']) &&
+                       exists(/databases/$(database)/documents/activities/$(incoming().activityId)) &&
+                       (isSuperAdmin() || isClubAdminOf(incoming().clubId));
+
+      allow update, delete: if false;
+    }
+
+    // 8. expenses (Immutable financial history)
+    match /expenses/{expenseId} {
+      allow get: if isValidId(expenseId) && isSignedIn() && (
+        existing().isPublished == true ||
+        existing().recordedByUid == request.auth.uid ||
+        existing().clubAdminUid == request.auth.uid ||
+        isSuperAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.isPublished == true ||
+        resource.data.recordedByUid == request.auth.uid ||
+        resource.data.clubAdminUid == request.auth.uid ||
+        isBootstrappedSuperAdmin()
+      );
+
+      allow create: if isValidId(expenseId) &&
+                       isValidExpense(incoming()) &&
+                       incoming().recordedByUid == request.auth.uid &&
+                       incoming().keys().hasAll(['activityId', 'activityTitle', 'clubId', 'clubAdminUid', 'category', 'description', 'amount', 'expenseDate', 'recordedByUid', 'isPublished', 'createdAt']) &&
+                       incoming().keys().hasOnly(['activityId', 'activityTitle', 'clubId', 'clubAdminUid', 'category', 'description', 'amount', 'expenseDate', 'receiptUrl', 'recordedByUid', 'isPublished', 'createdAt']) &&
+                       exists(/databases/$(database)/documents/activities/$(incoming().activityId)) &&
+                       (isSuperAdmin() || isClubAdminOf(incoming().clubId));
+
+      allow update, delete: if false;
+    }
+
+    // 9. notices
+    match /notices/{noticeId} {
+      allow get: if isValidId(noticeId) && isSignedIn() && (
+        existing().isPublished == true ||
+        existing().authorUid == request.auth.uid ||
+        existing().clubAdminUid == request.auth.uid ||
+        isSuperAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.isPublished == true ||
+        resource.data.authorUid == request.auth.uid ||
+        resource.data.clubAdminUid == request.auth.uid ||
+        isBootstrappedSuperAdmin()
+      );
+
+      allow create: if isValidId(noticeId) &&
+                       isValidNotice(incoming()) &&
+                       incoming().authorUid == request.auth.uid &&
+                       incoming().keys().hasAll(['clubId', 'clubName', 'clubAdminUid', 'title', 'body', 'priority', 'authorUid', 'authorName', 'isPublished', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['clubId', 'clubName', 'clubAdminUid', 'title', 'body', 'priority', 'authorUid', 'authorName', 'isPublished', 'createdAt', 'updatedAt']) &&
+                       (isSuperAdmin() || (incoming().clubId != 'all' && isClubAdminOf(incoming().clubId)));
+
+      allow update: if isValidId(noticeId) &&
+                       isValidNotice(incoming()) &&
+                       incoming().authorUid == existing().authorUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       (isSuperAdmin() || (existing().clubId != 'all' && isClubAdminOf(existing().clubId))) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'priority', 'isPublished', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // 10. gallery
+    match /gallery/{photoId} {
+      allow get: if isValidId(photoId) && isSignedIn() && (
+        existing().isPublished == true ||
+        existing().uploadedByUid == request.auth.uid ||
+        existing().clubAdminUid == request.auth.uid ||
+        isSuperAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.isPublished == true ||
+        resource.data.uploadedByUid == request.auth.uid ||
+        resource.data.clubAdminUid == request.auth.uid ||
+        isBootstrappedSuperAdmin()
+      );
+
+      allow create: if isValidId(photoId) &&
+                       isValidGalleryPhoto(incoming()) &&
+                       incoming().uploadedByUid == request.auth.uid &&
+                       incoming().keys().hasAll(['clubId', 'clubName', 'clubAdminUid', 'eventTitle', 'eventDate', 'caption', 'imageUrl', 'category', 'uploadedByUid', 'uploadedByName', 'isPublished', 'createdAt']) &&
+                       incoming().keys().hasOnly(['clubId', 'clubName', 'clubAdminUid', 'eventTitle', 'eventDate', 'caption', 'imageUrl', 'category', 'uploadedByUid', 'uploadedByName', 'isPublished', 'createdAt']) &&
+                       (isSuperAdmin() || isClubAdminOf(incoming().clubId));
+
+      allow update: if isValidId(photoId) &&
+                       isValidGalleryPhoto(incoming()) &&
+                       incoming().uploadedByUid == existing().uploadedByUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       (isSuperAdmin() || isClubAdminOf(existing().clubId)) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['eventTitle', 'eventDate', 'caption', 'category', 'isPublished']);
+
+      allow delete: if false;
+    }
+
+    // 11. activity_logs (Immutable audit trail)
+    match /activity_logs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn() && (
+        existing().actorUid == request.auth.uid ||
+        existing().clubAdminUid == request.auth.uid ||
+        isSuperAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.actorUid == request.auth.uid ||
+        resource.data.clubAdminUid == request.auth.uid ||
+        isBootstrappedSuperAdmin()
+      );
+
+      allow create: if isValidId(logId) &&
+                       isSignedIn() &&
+                       isValidActivityLog(incoming()) &&
+                       incoming().actorUid == request.auth.uid &&
+                       incoming().keys().hasAll(['actorUid', 'actorName', 'clubId', 'clubAdminUid', 'actionType', 'targetCollection', 'targetId', 'summary', 'createdAt']) &&
+                       incoming().keys().hasOnly(['actorUid', 'actorName', 'clubId', 'clubAdminUid', 'actionType', 'targetCollection', 'targetId', 'summary', 'createdAt']);
+
+      allow update, delete: if false;
+    }
+  }
+}

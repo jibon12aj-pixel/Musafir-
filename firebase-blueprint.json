@@ -1,0 +1,325 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated user account and RBAC metadata (never stores passwords).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "displayName": { "type": "string", "description": "Display name" },
+        "email": { "type": "string", "description": "Google account email" },
+        "photoUrl": { "type": "string", "description": "Avatar URL" },
+        "role": { "type": "string", "enum": ["super_admin", "club_admin", "member", "public_visitor"] },
+        "primaryClubId": { "type": "string", "description": "Primary approved or requested club ID" },
+        "membershipStatus": { "type": "string", "enum": ["none", "pending", "approved", "rejected", "suspended"] },
+        "languagePref": { "type": "string", "enum": ["bn", "en"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["uid", "displayName", "email", "role", "membershipStatus", "languagePref", "createdAt", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted Super Admin marker document keyed by UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "grantedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "grantedBy", "createdAt"]
+    },
+    "Club": {
+      "title": "Club",
+      "description": "Bike club under the Mymensingh Musafir Bikers multi-club system.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "nameBn": { "type": "string" },
+        "city": { "type": "string" },
+        "description": { "type": "string" },
+        "descriptionBn": { "type": "string" },
+        "adminUid": { "type": "string" },
+        "adminName": { "type": "string" },
+        "adminEmail": { "type": "string" },
+        "memberCount": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "nameBn", "city", "description", "descriptionBn", "adminUid", "adminName", "memberCount", "isActive", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Membership": {
+      "title": "Membership",
+      "description": "Non-PII club membership directory card with privacy-controlled public fields.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "clubId": { "type": "string" },
+        "clubName": { "type": "string" },
+        "clubAdminUid": { "type": "string" },
+        "fullName": { "type": "string" },
+        "profilePhotoUrl": { "type": "string" },
+        "occupation": { "type": "string" },
+        "bloodGroup": { "type": "string", "description": "Populated only when privacyShowBloodGroup is true" },
+        "bikeBrandModel": { "type": "string" },
+        "bikeCc": { "type": "string" },
+        "bikePhotoUrl": { "type": "string" },
+        "bikeRegNumberPublic": { "type": "string", "description": "Populated only when privacyShowBikeReg is true" },
+        "privacyShowBloodGroup": { "type": "boolean" },
+        "privacyShowBikeReg": { "type": "boolean" },
+        "privacyShowContactToClub": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "role": { "type": "string", "enum": ["member", "club_admin"] },
+        "reviewedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "clubId", "clubName", "clubAdminUid", "fullName", "occupation", "bikeBrandModel", "bikeCc", "privacyShowBloodGroup", "privacyShowBikeReg", "privacyShowContactToClub", "status", "role", "createdAt", "updatedAt"]
+    },
+    "MembershipPrivateDetails": {
+      "title": "MembershipPrivateDetails",
+      "description": "Strictly isolated PII for a member registration (accessible only to owner, club admin, or super admin).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "clubId": { "type": "string" },
+        "clubAdminUid": { "type": "string" },
+        "dateOfBirth": { "type": "string" },
+        "calculatedAge": { "type": "integer" },
+        "gender": { "type": "string" },
+        "bloodGroup": { "type": "string" },
+        "presentAddress": { "type": "string" },
+        "permanentAddress": { "type": "string" },
+        "mobileNumber": { "type": "string" },
+        "whatsappNumber": { "type": "string" },
+        "email": { "type": "string" },
+        "facebookProfileLink": { "type": "string" },
+        "emergencyContactName": { "type": "string" },
+        "emergencyContactRelationship": { "type": "string" },
+        "emergencyContactPhone": { "type": "string" },
+        "registrationNumber": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "clubId", "clubAdminUid", "dateOfBirth", "calculatedAge", "gender", "bloodGroup", "presentAddress", "permanentAddress", "mobileNumber", "whatsappNumber", "email", "emergencyContactName", "emergencyContactRelationship", "emergencyContactPhone", "registrationNumber", "createdAt", "updatedAt"]
+    },
+    "Tour": {
+      "title": "Tour",
+      "description": "Organized group tour or ride.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string" },
+        "clubName": { "type": "string" },
+        "clubAdminUid": { "type": "string" },
+        "title": { "type": "string" },
+        "destination": { "type": "string" },
+        "tourDate": { "type": "string" },
+        "description": { "type": "string" },
+        "status": { "type": "string", "enum": ["upcoming", "ongoing", "completed", "cancelled"] },
+        "photoUrls": { "type": "array" },
+        "participantCount": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "createdByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clubId", "clubName", "clubAdminUid", "title", "destination", "tourDate", "description", "status", "photoUrls", "participantCount", "createdByUid", "createdByName", "createdAt", "updatedAt"]
+    },
+    "TourParticipant": {
+      "title": "TourParticipant",
+      "description": "Registered participant in a tour.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "tourId": { "type": "string" },
+        "clubId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "bikeBrandModel": { "type": "string" },
+        "bikeCc": { "type": "string" },
+        "status": { "type": "string", "enum": ["registered", "cancelled"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "tourId", "clubId", "fullName", "bikeBrandModel", "bikeCc", "status", "joinedAt"]
+    },
+    "HumanitarianActivity": {
+      "title": "HumanitarianActivity",
+      "description": "Humanitarian & development activity (beneficiary count only; zero beneficiary PII).",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string" },
+        "clubName": { "type": "string" },
+        "clubAdminUid": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "activityDate": { "type": "string" },
+        "location": { "type": "string" },
+        "beneficiaryCount": { "type": "integer" },
+        "photoUrls": { "type": "array" },
+        "receiptUrls": { "type": "array" },
+        "totalDonations": { "type": "number" },
+        "totalExpenses": { "type": "number" },
+        "isPublished": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["ongoing", "completed"] },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clubId", "clubName", "clubAdminUid", "title", "description", "activityDate", "location", "beneficiaryCount", "photoUrls", "receiptUrls", "totalDonations", "totalExpenses", "isPublished", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "Donation": {
+      "title": "Donation",
+      "description": "Immutable donation ledger record for a humanitarian activity.",
+      "type": "object",
+      "properties": {
+        "activityId": { "type": "string" },
+        "activityTitle": { "type": "string" },
+        "clubId": { "type": "string" },
+        "clubAdminUid": { "type": "string" },
+        "donorDisplayName": { "type": "string" },
+        "isAnonymousDonor": { "type": "boolean" },
+        "amount": { "type": "number" },
+        "donationDate": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "referenceNote": { "type": "string" },
+        "recordedByUid": { "type": "string" },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["activityId", "activityTitle", "clubId", "clubAdminUid", "donorDisplayName", "isAnonymousDonor", "amount", "donationDate", "paymentMethod", "recordedByUid", "isPublished", "createdAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Immutable expense breakdown record for a humanitarian activity.",
+      "type": "object",
+      "properties": {
+        "activityId": { "type": "string" },
+        "activityTitle": { "type": "string" },
+        "clubId": { "type": "string" },
+        "clubAdminUid": { "type": "string" },
+        "category": { "type": "string" },
+        "description": { "type": "string" },
+        "amount": { "type": "number" },
+        "expenseDate": { "type": "string" },
+        "receiptUrl": { "type": "string" },
+        "recordedByUid": { "type": "string" },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["activityId", "activityTitle", "clubId", "clubAdminUid", "category", "description", "amount", "expenseDate", "recordedByUid", "isPublished", "createdAt"]
+    },
+    "Notice": {
+      "title": "Notice",
+      "description": "Official club or organization notice.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string" },
+        "clubName": { "type": "string" },
+        "clubAdminUid": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "priority": { "type": "string", "enum": ["normal", "urgent"] },
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clubId", "clubName", "clubAdminUid", "title", "body", "priority", "authorUid", "authorName", "isPublished", "createdAt", "updatedAt"]
+    },
+    "GalleryPhoto": {
+      "title": "GalleryPhoto",
+      "description": "Photo gallery item organized by event and date.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string" },
+        "clubName": { "type": "string" },
+        "clubAdminUid": { "type": "string" },
+        "eventTitle": { "type": "string" },
+        "eventDate": { "type": "string" },
+        "caption": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "category": { "type": "string", "enum": ["tour", "humanitarian", "meetup"] },
+        "uploadedByUid": { "type": "string" },
+        "uploadedByName": { "type": "string" },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clubId", "clubName", "clubAdminUid", "eventTitle", "eventDate", "caption", "imageUrl", "category", "uploadedByUid", "uploadedByName", "isPublished", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Append-only immutable audit log for governance and financial history.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "clubId": { "type": "string" },
+        "clubAdminUid": { "type": "string" },
+        "actionType": { "type": "string" },
+        "targetCollection": { "type": "string" },
+        "targetId": { "type": "string" },
+        "summary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorName", "clubId", "clubAdminUid", "actionType", "targetCollection", "targetId", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "User accounts and RBAC metadata"
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Trusted Super Admin registry"
+    },
+    "/clubs/{clubId}": {
+      "schema": { "$ref": "#/entities/Club" },
+      "description": "Multi-club directory"
+    },
+    "/memberships/{membershipId}": {
+      "schema": { "$ref": "#/entities/Membership" },
+      "description": "Non-PII member directory and approval state"
+    },
+    "/memberships/{membershipId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/MembershipPrivateDetails" },
+      "description": "Strictly isolated member PII"
+    },
+    "/tours/{tourId}": {
+      "schema": { "$ref": "#/entities/Tour" },
+      "description": "Tours and rides"
+    },
+    "/tours/{tourId}/participants/{participantUid}": {
+      "schema": { "$ref": "#/entities/TourParticipant" },
+      "description": "Tour participants"
+    },
+    "/activities/{activityId}": {
+      "schema": { "$ref": "#/entities/HumanitarianActivity" },
+      "description": "Humanitarian and development activities"
+    },
+    "/donations/{donationId}": {
+      "schema": { "$ref": "#/entities/Donation" },
+      "description": "Immutable humanitarian donations ledger"
+    },
+    "/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Immutable humanitarian expenses ledger"
+    },
+    "/notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/Notice" },
+      "description": "Club and organization notices"
+    },
+    "/gallery/{photoId}": {
+      "schema": { "$ref": "#/entities/GalleryPhoto" },
+      "description": "Event photo gallery"
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Immutable audit trail"
+    }
+  }
+}
